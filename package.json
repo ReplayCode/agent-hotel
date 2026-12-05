@@ -1,0 +1,45 @@
+{
+  "name": "agent-hotel",
+  "version": "0.1.0",
+  "description": "A pixel-art isometric office where your Claude Code sessions and subagents walk around as little people.",
+  "bin": {
+    "agent-hotel": "cli.js",
+    "hotel-claude": "hotel-claude.js"
+  },
+  "files": [
+    "cli.js",
+    "server.js",
+    "demo.js",
+    "install-hooks.js",
+    "hotel-*.js",
+    "public/",
+    "LICENSE"
+  ],
+  "scripts": {
+    "start": "node cli.js start",
+    "demo": "node cli.js demo",
+    "install-hooks": "node cli.js install-hooks",
+    "uninstall-hooks": "node cli.js uninstall-hooks"
+  },
+  "keywords": [
+    "claude-code",
+    "claude",
+    "agents",
+    "dashboard",
+    "pixel-art",
+    "hooks"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "author": "ReplayCode",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ReplayCode/agent-hotel.git"
+  },
+  "homepage": "https://github.com/ReplayCode/agent-hotel#readme",
+  "bugs": {
+    "url": "https://github.com/ReplayCode/agent-hotel/issues"
+  }
+}

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent Hotel</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='2' y='4' width='12' height='10' fill='%23f2b134'/><rect x='5' y='1' width='6' height='4' fill='%233d7be0'/></svg>">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="view"></canvas>
+
+  <div id="topbar">
+    <div class="logo">Agent<span>Hotel</span></div>
+    <div class="top-right">
+      <div id="totals"></div>
+      <div id="usage" title=""></div>
+      <button id="bell-btn" class="top-btn" title="Front desk bell">🔔</button>
+      <button id="theme-btn" class="top-btn" title="Switch light / dark mode">🌙</button>
+      <div id="conn"><i></i><span>connecting…</span></div>
+    </div>
+  </div>
+
+  <div id="banner" hidden></div>
+
+  <div id="toolbar">
+    <button id="hire-btn" class="hb-btn primary">＋ Hire agent</button>
+    <div id="roster"></div>
+  </div>
+
+  <aside id="panel" class="window" hidden>
+    <header><span id="p-name"></span><button id="p-close" title="Close">✕</button></header>
+    <div class="p-body">
+      <div class="p-top">
+        <canvas id="p-avatar" width="80" height="152"></canvas>
+        <div class="p-info">
+          <div id="p-motto"></div>
+          <div id="p-tags"></div>
+          <div id="p-status"></div>
+        </div>
+      </div>
+      <div id="p-ctx"></div>
+      <div id="p-actions"></div>
+      <div id="p-subs"></div>
+      <h4>Activity</h4>
+      <ul id="p-log"></ul>
+      <div id="p-chat"></div>
+    </div>
+  </aside>
+
+  <div id="hire" class="modal" hidden>
+    <form class="window" id="hire-form">
+      <header><span>Hire a new agent</span><button type="button" id="hire-close" title="Close">✕</button></header>
+      <div class="p-body">
+        <p class="hint">Starts a Claude Code session in the background (<code>claude -p</code>) that you can talk to from the room.</p>
+        <label>Project folder<input id="hire-cwd" required placeholder="C:\code\my-project" autocomplete="off"></label>
+        <label>First message<textarea id="hire-prompt" rows="4" required placeholder="Take a look around this project and tell me what it does."></textarea></label>
+        <label>Permissions
+          <select id="hire-mode">
+            <option value="default">Ask first (tools that need approval are declined)</option>
+            <option value="acceptEdits">Auto-accept file edits</option>
+            <option value="plan">Plan only (read, no changes)</option>
+          </select>
+        </label>
+        <label>Model <span class="hint">(optional, e.g. sonnet, opus, haiku; blank = your default)</span><input id="hire-model" placeholder="default" autocomplete="off"></label>
+        <div class="row"><button class="hb-btn primary" type="submit">Check in</button></div>
+      </div>
+    </form>
+  </div>
+
+  <div id="report" class="modal" hidden>
+    <div class="window report-win" role="dialog" aria-labelledby="r-title">
+      <header><span id="r-title"></span><button type="button" id="r-close" title="Close (Esc)">✕</button></header>
+      <div class="r-letterhead">
+        <canvas id="r-face" width="40" height="76"></canvas>
+        <div class="r-who"><div class="r-hotel">Agent Hotel · Guest services</div><div id="r-name"></div><div id="r-meta"></div></div>
+        <div id="r-stamp" class="r-stamp">REPORT</div>
+      </div>
+      <div id="r-body" class="r-body md"></div>
+      <div class="r-foot">
+        <button class="hb-btn small" id="r-back" hidden>← Back to report</button>
+        <button class="hb-btn small" id="r-changes" hidden>📝 Files changed</button>
+        <span class="r-spacer"></span>
+        <button class="hb-btn small" id="r-copy">Copy as Markdown</button>
+        <button class="hb-btn primary small" id="r-done">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="notices"></div>
+  <div id="toasts"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
