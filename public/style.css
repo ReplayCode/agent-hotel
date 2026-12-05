@@ -256,3 +256,4 @@ pre.diff .sep { border-top: 1px dashed #2c3644; margin: 4px 0; min-height: 0; }
 #p-log li.say { color: var(--c-agent, inherit); }
 .shell-out { margin: 0; max-height: 180px; overflow: auto; white-space: pre-wrap; word-break: break-all; font: 11px Consolas, monospace; background: #0e141b; color: #d6e2ee; border-radius: 6px; padding: 6px 8px; }
 .shell-out[hidden] { display: none; }
+#p-log a { color: var(--accent); text-decoration: underline; }

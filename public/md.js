@@ -4,6 +4,20 @@ export function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// Turns bare links in already-escaped text into clickable ones: https://x.y/z, github.com/settings/tokens,
+// localhost:4747. Bare domains only count for common endings, so file names like server.js stay plain text.
+const LINK_RE = /(?<![\w"'>\/.@=-])(https?:\/\/[^\s<`]+|(?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|app|ai|co|gg|me|sh|xyz|info|edu|gov)(?![\w-])(?::\d+)?(?:\/[^\s<`]*)?|localhost:\d+(?:\/[^\s<`]*)?)/gi;
+export function linkifyEscaped(html) {
+  return html.replace(LINK_RE, (m) => {
+    const tail = (m.match(/(?:[.,;:!?)\]*]|&quot;|&#39;|&gt;)+$/) || [''])[0];
+    const url = m.slice(0, m.length - tail.length);
+    if (!url) return m;
+    const href = /^https?:\/\//i.test(url) ? url : (/^localhost/i.test(url) ? 'http://' : 'https://') + url;
+    return `<a href="${href}" target="_blank" rel="noopener noreferrer">${url}</a>${tail}`;
+  });
+}
+export const linkify = (text) => linkifyEscaped(esc(text));
+
 function inline(text) {
   // code spans first, so nothing inside them gets formatted
   return String(text).split(/(`[^`\n]+`)/).map((part, i) => {
@@ -13,7 +27,8 @@ function inline(text) {
       .replace(/\*\*([^*]+?)\*\*/g, '<b>$1</b>')
       .replace(/__([^_]+?)__/g, '<b>$1</b>')
       .replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\w)/g, '$1<i>$2</i>')
-      .replace(/~~([^~]+?)~~/g, '<s>$1</s>');
+      .replace(/~~([^~]+?)~~/g, '<s>$1</s>')
+      .split(/(<a [^>]*>.*?<\/a>)/g).map((x, j) => (j % 2 ? x : linkifyEscaped(x))).join('');
   }).join('');
 }
 

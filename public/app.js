@@ -1,7 +1,7 @@
 import { World, logEntry } from './world.js';
 import { BUF_W, BUF_H } from './room.js';
 import { getSprite, FOOT_X } from './avatar.js';
-import { md, diffHTML, hunkHTML } from './md.js';
+import { md, diffHTML, hunkHTML, linkify } from './md.js';
 import { FrontDesk } from './frontdesk.js';
 
 const world = new World();
@@ -325,9 +325,10 @@ function renderPanel(force) {
       return `<li class="${l.kind}${long ? ' long' : ''}${l.full ? ' expandable' : ''}${open ? ' open' : ''}" data-i="${i}"${
         l.full ? ` title="${open ? 'Click to shorten' : 'Click to see the whole command'}"` : ''}><time>${fmtTime(l.ts)}</time>${l.icon ? l.icon + ' ' : ''}${
         long ? '<button class="open-report" title="Open as a formatted report">📋 Open</button>' : ''}${
-        open ? `<code class="full-cmd">${esc(l.full)}</code>` : esc(l.text)}</li>`;
+        open ? `<code class="full-cmd">${esc(l.full)}</code>` : linkify(l.text)}</li>`;
     }).reverse().join('') || '<li>Nothing yet.</li>';
     ul.onclick = (e) => {
+      if (e.target.closest('a')) return; // let links open without expanding the row
       const li = e.target.closest('li');
       const l = li && shown[Number(li.dataset.i)];
       if (!l) return;
