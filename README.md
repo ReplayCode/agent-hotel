@@ -83,13 +83,19 @@ Notes:
 
 ### Hotel-hosted sessions
 
-Click **Hire agent** to start a headless `claude -p` session in the folder you choose.
+Click **Hire agent** to start a headless `claude -p` session in the folder you choose (type the path or use **Browse…**).
 Click the agent and type in the side panel. Each message resumes the same session, so it remembers the conversation.
 
 Permission choices for hired agents:
 - **Ask first**: tools that would need approval are declined (there's no one to ask in headless mode).
 - **Auto-accept file edits**: it can edit files in that folder.
 - **Plan only**: read-only.
+- **Allow web search and page fetching** (on by default): lets the agent look things up. These tools are read-only.
+
+When a hired agent is blocked from something, a card appears (in its panel and at the front desk):
+**Allow and continue** grants it for the next turn and the agent retries, **⚡ Always** keeps it allowed for that agent,
+and **Keep blocked** dismisses it. Shell commands are allowed one simple command at a time (`npm test`, `git status`);
+chained or piped commands can't be allowed in one click. Access to a folder outside the agent's own can be allowed the same way.
 
 ## Front desk, reports and changes
 

@@ -565,11 +565,11 @@ function renderPerms(a) {
   if (sig === permSig) return;
   permSig = sig;
   box.innerHTML = perms.map((p) => `<div class="perm" data-id="${esc(p.id)}">
-      <b>❗ ${esc(a.name)} wants to use ${esc(p.tool)}</b>
+      <b>❗ ${esc(a.name)} ${p.denied ? 'was blocked from using' : 'wants to use'} ${esc(p.tool)}</b>
       ${p.description ? `<div>${esc(p.description)}</div>` : ''}
       ${p.preview ? `<pre>${esc(p.preview)}</pre>` : ''}
-      <div class="row"><button class="hb-btn danger small" data-v="deny">Deny</button><button class="hb-btn primary small" data-v="allow">Allow once</button>
-        ${p.rule ? `<button class="hb-btn small" data-v="always" title="Allow this automatically for the rest of this session">⚡ Always: ${esc(p.rule)}</button>` : ''}</div>
+      <div class="row"><button class="hb-btn danger small" data-v="deny">${p.denied ? 'Keep blocked' : 'Deny'}</button><button class="hb-btn primary small" data-v="allow">${p.denied ? 'Allow and continue' : 'Allow once'}</button>
+        ${p.rule ? `<button class="hb-btn small" data-v="always" title="${p.denied ? 'Allow this now, and every time from now on for this agent' : 'Allow this automatically for the rest of this session'}">⚡ Always: ${esc(p.rule)}</button>` : ''}</div>
     </div>`).join('');
   box.querySelectorAll('.perm button').forEach((b) => {
     b.onclick = async () => {
@@ -768,23 +768,50 @@ api('/api/status').then((s) => {
 // ------------------------------------------------------------ hire modal
 $('hire-cwd').value = localStorage.getItem('hotel.cwd') || '';
 $('hire-mode').value = localStorage.getItem('hotel.mode') || 'default';
+$('hire-web').checked = localStorage.getItem('hotel.web') !== '0';
 $('hire-btn').onclick = () => { $('hire').hidden = false; $('hire-prompt').focus(); };
-$('hire-close').onclick = () => { $('hire').hidden = true; };
+$('hire-close').onclick = () => { $('hire').hidden = true; $('fb').hidden = true; };
+
+// Folder picker: browses folders through the server, since a web page can't see real folder paths.
+const fb = { path: '', parent: null };
+async function browseTo(p) {
+  const r = await api('/api/browse?path=' + encodeURIComponent(p || ''));
+  if (r.error) { toast(r.error); return; }
+  fb.path = r.path; fb.parent = r.parent;
+  $('fb-path').textContent = r.path || 'Drives';
+  $('fb-path').title = r.path;
+  $('fb-up').disabled = r.parent == null;
+  $('fb-pick').disabled = !r.path;
+  $('fb-list').innerHTML = r.dirs.length
+    ? r.dirs.map((d) => `<button type="button" class="fb-item" data-p="${esc(d.path)}" title="${esc(d.path)}">📁 ${esc(d.name)}</button>`).join('')
+    : '<div class="hint" style="margin:4px 6px">No folders in here.</div>';
+}
+$('hire-browse').onclick = () => {
+  if (!$('fb').hidden) { $('fb').hidden = true; return; }
+  $('fb').hidden = false;
+  browseTo($('hire-cwd').value.trim());
+};
+$('fb-up').onclick = () => { if (fb.parent != null) browseTo(fb.parent); };
+$('fb-list').onclick = (e) => { const b = e.target.closest('.fb-item'); if (b) browseTo(b.dataset.p); };
+$('fb-cancel').onclick = () => { $('fb').hidden = true; };
+$('fb-pick').onclick = () => { if (fb.path) $('hire-cwd').value = fb.path; $('fb').hidden = true; };
 $('hire-form').onsubmit = async (e) => {
   e.preventDefault();
-  const body = { cwd: $('hire-cwd').value.trim(), prompt: $('hire-prompt').value.trim(), mode: $('hire-mode').value, model: $('hire-model').value.trim() };
+  const body = { cwd: $('hire-cwd').value.trim(), prompt: $('hire-prompt').value.trim(), mode: $('hire-mode').value, model: $('hire-model').value.trim(), web: $('hire-web').checked };
   const r = await api('/api/hosted', body);
   if (r.error) { toast(r.error); return; }
   localStorage.setItem('hotel.cwd', body.cwd);
   localStorage.setItem('hotel.mode', body.mode);
+  localStorage.setItem('hotel.web', body.web ? '1' : '0');
   $('hire-prompt').value = '';
   $('hire').hidden = true;
+  $('fb').hidden = true;
   toast('Checking in a new agent… they will walk in through the door.');
 };
 addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!$('report').hidden) { closeReport(); return; }
-  $('hire').hidden = true; select(null);
+  $('hire').hidden = true; $('fb').hidden = true; select(null);
 });
 
 // ------------------------------------------------------------ front desk (notifications)

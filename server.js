@@ -48,7 +48,7 @@ function stateJSON() {
     out.sessions.push({ sid: s.sid, cwd: s.cwd, hosted: s.hosted, lastTs: s.lastTs, ctx: s.ctx || null, cost: s.cost || null,
       transcript: s.transcript || null, allow: s.allow, log: s.log, changes: [...s.changes.values()] });
   }
-  for (const r of hosted.values()) if (r.sid && sessions.has(r.sid)) out.hosted.push({ key: r.key, sid: r.sid, cwd: r.cwd, mode: r.mode, model: r.model });
+  for (const r of hosted.values()) if (r.sid && sessions.has(r.sid)) out.hosted.push({ key: r.key, sid: r.sid, cwd: r.cwd, mode: r.mode, model: r.model, web: !!r.web, dirs: r.dirs || [], allow: r.allow || [] });
   return JSON.stringify(out);
 }
 function saveState(sync = false) {
@@ -71,7 +71,7 @@ function loadState() {
     sessions.set(s.sid, s);
   }
   for (const r of st.hosted || []) {
-    if (r.sid && sessions.has(r.sid)) hosted.set(r.key, { key: r.key, sid: r.sid, cwd: r.cwd, mode: r.mode, model: r.model, proc: null, queue: [] });
+    if (r.sid && sessions.has(r.sid)) hosted.set(r.key, { key: r.key, sid: r.sid, cwd: r.cwd, mode: r.mode, model: r.model, web: !!r.web, dirs: Array.isArray(r.dirs) ? r.dirs : [], allow: Array.isArray(r.allow) ? r.allow : [], proc: null, queue: [] });
   }
   for (const [pid, sid] of st.pids || []) if (sessions.has(sid)) pidToSid.set(Number(pid), sid);
 }
@@ -504,9 +504,93 @@ function ingestHook(p) {
   }
 }
 
+// ---------------------------------------------------------------- folder picker
+// The browser can't give a page a real folder path, so the hire dialog browses folders through the server
+// (which only listens on this machine). '::drives' lists drive letters on Windows.
+function listDir(q) {
+  if (q === '::drives' && process.platform === 'win32') {
+    const dirs = [];
+    for (let c = 65; c <= 90; c++) {
+      const d = String.fromCharCode(c) + ':\\';
+      try { if (fs.existsSync(d)) dirs.push({ name: d.slice(0, 2), path: d }); } catch { /* unreadable drive */ }
+    }
+    return { path: '', parent: null, dirs };
+  }
+  let p = String(q || '').trim();
+  try { if (!p || !fs.statSync(p).isDirectory()) p = os.homedir(); } catch { p = os.homedir(); }
+  p = path.resolve(p);
+  const dirs = [];
+  for (const e of fs.readdirSync(p, { withFileTypes: true })) {
+    if (e.name.startsWith('.') || e.name.startsWith('$')) continue;
+    let isDir = e.isDirectory();
+    if (!isDir && e.isSymbolicLink()) { try { isDir = fs.statSync(path.join(p, e.name)).isDirectory(); } catch { /* broken link */ } }
+    if (isDir) dirs.push({ name: e.name, path: path.join(p, e.name) });
+  }
+  dirs.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  const up = path.dirname(p);
+  return { path: p, parent: up !== p ? up : process.platform === 'win32' ? '::drives' : null, dirs: dirs.slice(0, 500) };
+}
+
+// ---------------------------------------------------------------- "declined" cards for hired agents
+// A hired agent runs headless (`claude -p`), so a tool that needs approval is just declined. Claude reports those
+// declines in its final `result` message; each one becomes a card in the hotel. Allowing it adds the permission to
+// the agent's launch flags (--allowedTools / --add-dir) and resumes the agent with a nudge to retry.
+// On Windows the flags go through a shell, so anything taken from the model's tool input is checked first.
+const winArg = (a) => (process.platform === 'win32' && /[\s()*]/.test(a) ? `"${a}"` : a);
+const safeArg = (a) => typeof a === 'string' && a.length > 0 && a.length < 300 && !/["'`%^&|<>!$;,\r\n]/.test(a) && !a.endsWith('\\');
+const FILE_TOOLS = /^(Read|Edit|MultiEdit|Write|NotebookEdit|Glob|Grep)$/;
+const WRITE_TOOLS = /^(Edit|MultiEdit|Write|NotebookEdit)$/;
+function isInside(base, p) {
+  const rel = path.relative(path.resolve(base), path.resolve(p));
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+function grantFor(rec, tool, input) {
+  input = input && typeof input === 'object' ? input : {};
+  if (SHELL_TOOLS.test(tool)) {
+    const cmd = typeof input.command === 'string' ? input.command : '';
+    if (!cmd || !simpleCommand(cmd)) return null; // chained / piped / redirected: too broad to allow in one click
+    const head = commandHead(cmd);
+    if (!head || !/^[\w.-]+( [\w:.-]+)?$/.test(head)) return null;
+    return { key: `${tool}:${head}`, label: `${tool}: ${head}`, specs: [`${tool}(${head}:*)`], dirs: [] };
+  }
+  if (FILE_TOOLS.test(tool)) {
+    const p0 = String(input.file_path || input.notebook_path || input.path || '');
+    const g = { key: tool, label: tool, specs: WRITE_TOOLS.test(tool) ? [tool] : [], dirs: [] };
+    if (p0 && path.isAbsolute(p0) && ![rec.cwd, ...(rec.dirs || [])].some((d) => isInside(d, p0))) {
+      let dir = p0;
+      try { if (!fs.statSync(p0).isDirectory()) dir = path.dirname(p0); } catch { dir = path.dirname(p0); }
+      dir = path.resolve(dir);
+      if (path.dirname(dir) === dir || !safeArg(dir)) return null; // never offer a whole drive
+      try { if (!fs.statSync(dir).isDirectory()) return null; } catch { return null; }
+      g.dirs = [dir]; g.key = 'dir:' + dir; g.label = `${tool} in ${dir}`;
+    }
+    return g.specs.length || g.dirs.length ? g : null;
+  }
+  return /^[\w.-]+$/.test(tool) ? { key: tool, label: tool, specs: [tool], dirs: [] } : null;
+}
+function offerDenials(rec, s, denials) {
+  const seen = new Set();
+  let shown = 0, skipped = 0;
+  for (const d of denials.slice(0, 20)) {
+    const tool = String(d.tool_name || '');
+    if (/^(ExitPlanMode|AskUserQuestion)$/.test(tool)) continue; // these are always declined in headless mode; nothing to allow
+    const input = d.tool_input && typeof d.tool_input === 'object' ? d.tool_input : {};
+    const preview = trunc(String(input.command || input.file_path || input.path || input.url || input.query || ''), 300);
+    const g = grantFor(rec, tool, input);
+    if (!g) { if (tool && skipped++ < 3) emit({ e: 'say', sid: s.sid, tone: 'warn', text: `⚠ ${tool} was declined${preview ? ': ' + preview : ''}. It is too broad to allow in one click; ask for smaller steps.` }); continue; }
+    const have = g.specs.every((x) => (rec.allow || []).includes(x)) && g.dirs.every((x) => (rec.dirs || []).includes(x));
+    if (seen.has(g.key) || have || shown >= 5) continue;
+    seen.add(g.key); shown++;
+    const requestId = 'd-' + crypto.randomUUID().slice(0, 8);
+    s.pendingPerms.set(requestId, { tool, preview, rule: null, grant: g });
+    emit({ e: 'perm', sid: s.sid, requestId, tool: trunc(tool, 40), description: 'It was declined because nobody could approve it. Allow it and I will carry on.',
+           preview, rule: g.label, denied: true });
+  }
+}
+
 // ---------------------------------------------------------------- hosted sessions (claude -p)
-function startHosted({ cwd, prompt, mode, model }) {
-  const rec = { key: 'h-' + crypto.randomUUID().slice(0, 8), sid: null, cwd, mode: mode || 'default', model, proc: null, queue: [] };
+function startHosted({ cwd, prompt, mode, model, web, dirs }) {
+  const rec = { key: 'h-' + crypto.randomUUID().slice(0, 8), sid: null, cwd, mode: mode || 'default', model, web: !!web, dirs: dirs || [], proc: null, queue: [] };
   hosted.set(rec.key, rec);
   runTurn(rec, prompt);
   return rec;
@@ -517,6 +601,13 @@ function runTurn(rec, text, opts = {}) {
   const args = ['-p', '--output-format', 'stream-json', '--verbose'];
   if (rec.mode && rec.mode !== 'default') args.push('--permission-mode', rec.mode);
   if (rec.model) args.push('--model', rec.model);
+  // Headless sessions can't ask, so without this web search / fetch would just be declined.
+  // Permissions the user granted from "declined" cards: "always" ones stay on rec.allow / rec.dirs, "once" ones last one turn.
+  const allow = [...new Set([...(rec.web ? ['WebSearch', 'WebFetch'] : []), ...(rec.allow || []), ...(rec.onceAllow || [])])].filter(safeArg);
+  const dirs = [...new Set([...(rec.dirs || []), ...(rec.onceDirs || [])])].filter(safeArg);
+  rec.onceAllow = []; rec.onceDirs = []; rec.granted = [];
+  if (allow.length) args.push('--allowedTools', winArg(allow.join(',')));
+  for (const d of dirs) args.push('--add-dir', winArg(d));
   if (rec.sid) args.push('--resume', rec.sid);
   const proc = spawn(CLAUDE_BIN, args, {
     cwd: rec.cwd,
@@ -527,6 +618,7 @@ function runTurn(rec, text, opts = {}) {
   rec.proc = proc;
   const s = rec.sid && sessions.get(rec.sid);
   if (s) {
+    for (const [id, p] of s.pendingPerms) if (p.grant) s.pendingPerms.delete(id); // old "declined" cards are stale now
     s.busy = true;
     if (!opts.quiet) emit({ e: 'prompt', sid: rec.sid, text: full(text) });
     emit({ e: 'busy', sid: rec.sid, busy: true });
@@ -638,6 +730,8 @@ function handleStream(rec, m) {
       tokensOut: (c.tokensOut || 0) + (u.output_tokens || 0),
     });
     emit({ e: 'stop', sid: s.sid });
+    if (process.env.AGENT_HOTEL_DEBUG) console.log('[hotel] result: permission_denials =', JSON.stringify(m.permission_denials === undefined ? '(field missing)' : m.permission_denials).slice(0, 600));
+    if (Array.isArray(m.permission_denials) && m.permission_denials.length) offerDenials(rec, s, m.permission_denials);
   }
 }
 
@@ -789,6 +883,11 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'GET' && p === '/api/status') {
         return send(res, 200, { hooksInstalled: hooksInstalled(), port: PORT });
       }
+      if (req.method === 'GET' && p === '/api/browse') {
+        if (req.headers['x-agent-hotel'] !== '1') return send(res, 403, { error: 'missing header' });
+        try { return send(res, 200, listDir(url.searchParams.get('path'))); }
+        catch { return send(res, 400, { error: 'Could not open that folder.' }); }
+      }
       if (req.method === 'POST' && p === '/api/hosted') {
         const b = await readBody(req);
         const cwd = String(b.cwd || '').trim();
@@ -797,7 +896,7 @@ const server = http.createServer(async (req, res) => {
         const mode = ['default', 'acceptEdits', 'plan'].includes(b.mode) ? b.mode : 'default';
         const model = String(b.model || '').trim();
         if (model && !/^[\w.\-[\]]+$/.test(model)) return send(res, 400, { error: 'That model name looks wrong.' });
-        const rec = startHosted({ cwd, prompt: String(b.prompt), mode, model: model || null });
+        const rec = startHosted({ cwd, prompt: String(b.prompt), mode, model: model || null, web: b.web === true });
         return send(res, 200, { ok: true, key: rec.key });
       }
       let m = p.match(/^\/api\/session\/([\w-]+)\/compact$/);
@@ -822,6 +921,30 @@ const server = http.createServer(async (req, res) => {
         const b = await readBody(req);
         const rec = hostedBySid(sid);
         const ch = rec ? null : channelFor(sid);
+        if (m[2] === 'permission' && rec) {
+          // a "declined" card for a hired agent: allowing adds the permission to its launch flags and resumes it
+          const s = sessions.get(sid);
+          const requestId = String(b.requestId || '');
+          const asked = s && s.pendingPerms.get(requestId);
+          if (!asked || !asked.grant) return send(res, 409, { error: 'That request is no longer waiting.' });
+          s.pendingPerms.delete(requestId);
+          const behavior = b.behavior === 'allow' ? 'allow' : 'deny';
+          emit({ e: 'permDone', sid, requestId, behavior });
+          if (behavior === 'allow') {
+            const forever = !!b.always;
+            const specs = forever ? (rec.allow = rec.allow || []) : (rec.onceAllow = rec.onceAllow || []);
+            const dirs = forever ? (rec.dirs = rec.dirs || []) : (rec.onceDirs = rec.onceDirs || []);
+            for (const x of asked.grant.specs) if (!specs.includes(x)) specs.push(x);
+            for (const x of asked.grant.dirs) if (!dirs.includes(x)) dirs.push(x);
+            (rec.granted = rec.granted || []).push(asked.grant.label);
+          }
+          // several cards can be open at once: resume the agent once, after the last one is answered
+          if (rec.granted && rec.granted.length && ![...s.pendingPerms.values()].some((x) => x.grant)) {
+            const text = `You now have permission for: ${rec.granted.join(', ')}. Please retry what was declined and carry on.`;
+            if (rec.proc) rec.queue.push(text); else runTurn(rec, text);
+          }
+          return send(res, 200, { ok: true });
+        }
         if (m[2] === 'permission') {
           if (!ch) return send(res, 409, { error: 'That session is no longer connected to the hotel.' });
           const s = sessions.get(sid);

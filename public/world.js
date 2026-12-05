@@ -539,7 +539,16 @@ export class World {
     const entry = logEntry(ev, a);
     if (entry) a.addLog(entry);
     // a permission prompt answered in the terminal: work carries on, so drop the card
-    if (a.perms && a.perms.length && /^(tool|toolDone|stop|prompt)$/.test(ev.e)) { a.perms = []; this.onNotice('permDone', a, {}); this.onChange(a); }
+    if (a.perms && a.perms.length && /^(tool|toolDone|stop|prompt)$/.test(ev.e)) {
+      // "declined" cards (hired agents) belong to a finished turn: late tool/stop events must not remove them.
+      // They go when you answer, or when a new turn starts (a prompt).
+      const drop = ev.e === 'prompt' ? a.perms : a.perms.filter((p) => !p.denied);
+      if (drop.length) {
+        a.perms = a.perms.filter((p) => !drop.includes(p));
+        for (const p of drop) this.onNotice('permDone', a, { requestId: p.id });
+        this.onChange(a);
+      }
+    }
     if (/^(tool|prompt|stop)$/.test(ev.e)) this.onNotice('active', a.parent || a, {}); // clears "waiting for you" cards
 
     switch (ev.e) {
@@ -559,11 +568,11 @@ export class World {
         this.onChange(a);
         break;
       case 'perm':
-        a.perms.push({ id: ev.requestId, tool: ev.tool, description: ev.description, preview: ev.preview, rule: ev.rule || null });
+        a.perms.push({ id: ev.requestId, tool: ev.tool, description: ev.description, preview: ev.preview, rule: ev.rule || null, denied: !!ev.denied });
         a.waiting = true;
         a.icon = ICONS.wait;
-        a.say(`May I use ${ev.tool}? ${ev.description || ''}`, 'alert');
-        this.onNotice('perm', a, { requestId: ev.requestId, tool: ev.tool, description: ev.description, rule: ev.rule || null });
+        a.say(ev.denied ? `I was blocked from using ${ev.tool}. ${ev.description || ''}` : `May I use ${ev.tool}? ${ev.description || ''}`, 'alert');
+        this.onNotice('perm', a, { requestId: ev.requestId, tool: ev.tool, description: ev.description, rule: ev.rule || null, denied: !!ev.denied });
         this.onChange(a);
         break;
       case 'permDone':

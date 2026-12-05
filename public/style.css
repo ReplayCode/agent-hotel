@@ -105,6 +105,19 @@ h4 { margin: 2px 0 0; font-size: 12px; color: var(--accent); }
 .modal .window { width: 440px; }
 .modal label { display: flex; flex-direction: column; gap: 4px; font-weight: bold; margin-bottom: 10px; }
 .modal input, .modal textarea, .modal select { font: 12px Verdana, sans-serif; border-radius: 6px; padding: 6px; font-weight: normal; }
+.pathrow { display: flex; gap: 6px; }
+.pathrow input { flex: 1; min-width: 0; }
+.fbrowser { border: 2px solid var(--field-border); border-radius: 6px; background: var(--field-bg); color: var(--field-fg); padding: 6px; margin: -4px 0 10px; }
+.fbrowser[hidden] { display: none; }
+.fb-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.fb-head #fb-path { font: 12px Consolas, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.fb-list { max-height: 190px; overflow-y: auto; display: flex; flex-direction: column; margin-bottom: 6px; }
+.fb-item { all: unset; display: block; flex: none; color: var(--field-fg); cursor: pointer; padding: 3px 6px; border-radius: 4px; font: 12px Verdana, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fb-item:hover, .fb-item:focus-visible { background: rgba(127,179,230,.22); }
+.fbrowser .row { gap: 6px; margin: 0; }
+.modal label.check { flex-direction: row; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.modal label.check input { padding: 0; }
+.modal label.check .hint { margin: 0; }
 .modal .row { display: flex; justify-content: flex-end; }
 .hint { margin: 0 0 10px; color: var(--muted); font-weight: normal; }
 code { font-family: Consolas, monospace; }

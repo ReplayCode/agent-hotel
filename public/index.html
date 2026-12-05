@@ -64,7 +64,14 @@
       <header><span>Hire a new agent</span><button type="button" id="hire-close" title="Close">✕</button></header>
       <div class="p-body">
         <p class="hint">Starts a Claude Code session in the background (<code>claude -p</code>) that you can talk to from the room.</p>
-        <label>Project folder<input id="hire-cwd" required placeholder="C:\code\my-project" autocomplete="off"></label>
+        <label>Project folder
+          <div class="pathrow"><input id="hire-cwd" required placeholder="C:\code\my-project" autocomplete="off"><button type="button" class="hb-btn" id="hire-browse">Browse…</button></div>
+        </label>
+        <div id="fb" class="fbrowser" hidden>
+          <div class="fb-head"><button type="button" class="hb-btn small" id="fb-up">⬆ Up</button><span id="fb-path"></span></div>
+          <div id="fb-list" class="fb-list"></div>
+          <div class="row"><button type="button" class="hb-btn small" id="fb-cancel">Cancel</button><button type="button" class="hb-btn primary small" id="fb-pick">Use this folder</button></div>
+        </div>
         <label>First message<textarea id="hire-prompt" rows="4" required placeholder="Take a look around this project and tell me what it does."></textarea></label>
         <label>Permissions
           <select id="hire-mode">
@@ -73,6 +80,7 @@
             <option value="plan">Plan only (read, no changes)</option>
           </select>
         </label>
+        <label class="check"><input type="checkbox" id="hire-web" checked> Allow web search and page fetching <span class="hint">(read-only; otherwise the agent can't look things up)</span></label>
         <label>Model <span class="hint">(optional, e.g. sonnet, opus, haiku; blank = your default)</span><input id="hire-model" placeholder="default" autocomplete="off"></label>
         <div class="row"><button class="hb-btn primary" type="submit">Check in</button></div>
       </div>

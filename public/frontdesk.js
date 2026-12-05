@@ -62,10 +62,10 @@ export class FrontDesk {
     let title, body = '', actions = '';
     if (kind === 'perm') {
       title = `${esc(first)} needs your OK`;
-      body = `wants to use <b>${esc(info.tool)}</b>${info.description ? `: ${esc(info.description)}` : ''}`;
-      actions = `<button class="hb-btn danger small" data-act="deny">Deny</button>
-        <button class="hb-btn primary small" data-act="allow">Allow once</button>
-        ${info.rule ? `<button class="hb-btn small" data-act="always" title="Allow this from now on, for this session">Always: ${esc(info.rule)}</button>` : ''}`;
+      body = `${info.denied ? 'was blocked from using' : 'wants to use'} <b>${esc(info.tool)}</b>${info.denied ? '' : info.description ? `: ${esc(info.description)}` : ''}`;
+      actions = `<button class="hb-btn danger small" data-act="deny">${info.denied ? 'Keep blocked' : 'Deny'}</button>
+        <button class="hb-btn primary small" data-act="allow">${info.denied ? 'Allow and continue' : 'Allow once'}</button>
+        ${info.rule ? `<button class="hb-btn small" data-act="always" title="${info.denied ? 'Allow this now and every time from now on for this agent' : 'Allow this from now on, for this session'}">Always: ${esc(info.rule)}</button>` : ''}`;
     } else if (kind === 'wait') {
       title = `${esc(first)} is waiting for you`;
       body = esc(info.text || 'needs your attention.');
@@ -83,6 +83,7 @@ export class FrontDesk {
 
     const card = document.createElement('div');
     card.className = `notice k-${kind}`;
+    if (info.denied) card.dataset.denied = '1';
     card.innerHTML = `<div class="n-side"><span class="n-icon">${k.icon}</span></div>
       <div class="n-main">
         <div class="n-head"><span class="n-desk">Front desk</span><span class="n-proj">${esc(a.project || '')}</span></div>
@@ -138,6 +139,8 @@ export class FrontDesk {
       const [kind, sid, rid] = key.split(':');
       if (sid !== a.sid || !kinds.includes(kind)) continue;
       if (requestId && rid && rid !== requestId) continue;
+      // a "declined" card is only removed by name (answered, or a new turn started), never by a broad clear
+      if (!requestId && this.cards.get(key)?.dataset.denied) continue;
       this.remove(key);
     }
   }
