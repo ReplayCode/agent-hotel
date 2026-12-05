@@ -293,6 +293,10 @@ function statusText(a) {
 
 let panelAgent = null, panelLogLen = -1, panelLogLast = null, chatMode = '';
 const expanded = new WeakSet(); // log lines you've clicked open
+let logDetail = localStorage.getItem('hotel.logDetail') === '1'; // Details switch: show every full command
+function paintLogSwitch() { $('log-detail').textContent = logDetail ? 'Show simple' : 'Show details'; }
+$('log-detail').onclick = () => { logDetail = !logDetail; localStorage.setItem('hotel.logDetail', logDetail ? '1' : '0'); paintLogSwitch(); panelLogLen = -1; renderPanel(false); };
+paintLogSwitch();
 function renderPanel(force) {
   const a = world.selected;
   if (!a) { panelAgent = null; return; }
@@ -321,7 +325,7 @@ function renderPanel(force) {
     const shown = a.log.slice(-120);
     ul.innerHTML = shown.map((l, i) => {
       const long = l.kind === 'say' && (l.text.length > 160 || l.text.includes('\n'));
-      const open = l.full && expanded.has(l);
+      const open = l.full && (logDetail || expanded.has(l));
       return `<li class="${l.kind}${long ? ' long' : ''}${l.full ? ' expandable' : ''}${open ? ' open' : ''}" data-i="${i}"${
         l.full ? ` title="${open ? 'Click to shorten' : 'Click to see the whole command'}"` : ''}><time>${fmtTime(l.ts)}</time>${l.icon ? l.icon + ' ' : ''}${
         long ? '<button class="open-report" title="Open as a formatted report">📋 Open</button>' : ''}${
@@ -428,6 +432,7 @@ function openReport(a, text, opts = {}) {
   fillLetterhead(a, opts.ts || Date.now(), 'REPORT');
   $('r-body').className = 'r-body md';
   $('r-body').innerHTML = md(text);
+  $('r-body').classList.toggle('can-run', !!a.sid);
   $('r-body').scrollTop = 0;
   $('r-copy').hidden = false;
   $('r-back').hidden = true;
@@ -486,6 +491,66 @@ const closeReport = () => { $('report').hidden = true; };
 $('r-close').onclick = closeReport;
 $('r-done').onclick = closeReport;
 $('report').addEventListener('mousedown', (e) => { if (e.target === $('report')) closeReport(); });
+// ▶ Run on a code block: runs it in the agent's project folder and shows the output under the block
+$('r-body').addEventListener('click', async (e) => {
+  const btn = e.target.closest('.run-btn');
+  if (!btn || !reportCtx || !reportCtx.a.sid || btn.disabled) return;
+  const pre = btn.closest('pre');
+  const command = pre.querySelector('code').textContent;
+  let box = pre.nextElementSibling;
+  if (!box || !box.classList.contains('run-box')) {
+    box = document.createElement('div');
+    box.className = 'run-box';
+    box.innerHTML = '<div class="run-head"><span class="run-status"></span><button class="run-toggle"></button></div><pre class="shell-out"></pre>';
+    pre.after(box);
+  }
+  btn.disabled = true; btn.textContent = '… Running';
+  box.querySelector('.run-status').textContent = '⏳ Running…';
+  box.querySelector('pre').textContent = 'Running (up to 60 seconds)…';
+  const r = await api(`/api/session/${reportCtx.a.sid}/run`, { command, shell: btn.dataset.shell });
+  btn.disabled = false; btn.textContent = '▶ Run again';
+  box._r = r.error ? { output: r.error, code: 1 } : r;
+  paintRun(box);
+});
+// Run results come in two views: simple (a one-line verdict, errors boiled down to their message) and details (everything).
+function simplifyOutput(raw) {
+  const lines = String(raw).replace(/\r/g, '').split('\n');
+  const at = (x) => /^At line:|^At \S+:\d+/.test(x);
+  const out = [];
+  let errors = 0;
+  for (let i = 0; i < lines.length; i++) {
+    // a PowerShell error: "Cmd : message" (maybe wrapped), then "At line:…" and "+ …" detail lines
+    if (/^\S.* : /.test(lines[i]) && lines.slice(i + 1, i + 8).some(at)) {
+      let msg = lines[i], j = i + 1;
+      while (j < lines.length && !at(lines[j])) msg += ' ' + lines[j++].trim();
+      while (j < lines.length && (at(lines[j]) || /^\s*\+/.test(lines[j]) || /^\s+\S/.test(lines[j]))) j++;
+      out.push('✗ ' + msg.replace(/^[^:]+ : /, '').replace(/\s+/g, ' ').trim());
+      errors++;
+      i = j - 1;
+    } else out.push(lines[i]);
+  }
+  const text = out.map((l) => l.trimEnd()).join('\n').replace(/(✗ [^\n]*)\n\n(?=✗)/g, '$1\n').replace(/\n{3,}/g, '\n\n').trim();
+  return { text, errors };
+}
+function paintRun(box) {
+  const r = box._r;
+  if (!r) return;
+  const detail = localStorage.getItem('hotel.runDetail') === '1';
+  const raw = String(r.output || '').replace(/\s+$/, '');
+  const simple = simplifyOutput(raw);
+  box.querySelector('.run-status').textContent = r.missing ? "✗ Couldn't start the shell"
+    : r.timedOut ? '✗ Timed out after 60s (commands that wait for input, like npm login, need a real terminal)'
+    : r.code ? `✗ Failed (exit code ${r.code})`
+    : simple.errors ? `⚠ Finished, but with ${simple.errors} error${simple.errors === 1 ? '' : 's'}`
+    : '✓ Done';
+  box.querySelector('.run-toggle').textContent = detail ? 'Show simple' : 'Show details';
+  box.querySelector('pre').textContent = (detail ? raw : simple.text) || '(no output)';
+}
+$('r-body').addEventListener('click', (e) => {
+  if (!e.target.closest('.run-toggle')) return;
+  localStorage.setItem('hotel.runDetail', localStorage.getItem('hotel.runDetail') === '1' ? '0' : '1');
+  $('r-body').querySelectorAll('.run-box').forEach(paintRun);
+});
 $('r-copy').onclick = () => reportCtx && navigator.clipboard.writeText(reportCtx.text).then(() => toast('Copied the report as Markdown.'));
 $('r-changes').onclick = () => reportCtx && openChanges(reportCtx.a);
 $('r-back').onclick = () => reportCtx && openReport(reportCtx.a, reportCtx.text);

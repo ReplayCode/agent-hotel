@@ -64,7 +64,11 @@ export function md(src) {
       i++;
       while (i < lines.length && !lines[i].trim().startsWith(fence[1])) body.push(lines[i++]);
       i++;
-      out.push(`<pre class="md-code"${fence[2] ? ` data-lang="${esc(fence[2])}"` : ''}><code>${esc(body.join('\n'))}</code></pre>`);
+      const lang = fence[2].toLowerCase();
+      const runnable = /^(|bash|sh|shell|zsh|console|cmd|bat|batch|powershell|ps1?|pwsh)$/.test(lang) && body.some((l) => l.trim());
+      const shell = /^(powershell|ps1?|pwsh)$/.test(lang) ? 'powershell' : lang ? 'native' : 'auto';
+      out.push(`<pre class="md-code"${fence[2] ? ` data-lang="${esc(fence[2])}"` : ''}>${
+        runnable ? `<button class="run-btn" data-shell="${shell}" title="Run this in the agent's project folder">▶ Run</button>` : ''}<code>${esc(body.join('\n'))}</code></pre>`);
       continue;
     }
     if (!line.trim()) { i++; continue; }

@@ -101,6 +101,14 @@ Permission choices for hired agents:
   Rules are listed in the agent's panel, with ✕ to remove them.
 - **📋 Reports**: ask an agent for a summary/recap (or click **Ask for summary**) and the reply opens as a formatted
   report window. Any long reply in the activity log has a **📋 Open** button too.
+- **▶ Run buttons**: shell code blocks in a report (untagged, `powershell`, `bash`, `cmd`…) get a **▶ Run** button that
+  runs them in the agent's project folder (60 second limit, no input). Results show a one-line verdict, with a
+  **Show details** switch for the full output. This runs real commands, so read a block before you run it.
+- **`!` commands**: start a chat message with `!` to run a shell command in the agent's folder, or `!ps` for PowerShell.
+  The output shows in the panel only; the agent never sees it.
+- **Activity log**: shell commands are shown short (`git push -u origin main`, `python script`, `ls (+2 more steps)`).
+  Click a line, or use **Show details**, for the whole command. Links in messages are clickable.
+- **🎨 Text colors**: the top-bar color button sets your text and the agents' text colors (saved in your browser).
 - **📝 Files changed**: every file a session edited, with git diffs when the folder is a repository
   (otherwise each edit as the agent made it).
 - **💰 Cost and tokens** per session sit under the context bar (API-equivalent cost; on Pro/Max it counts

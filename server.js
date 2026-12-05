@@ -196,7 +196,7 @@ function summarizeTool(name, input) {
     case 'Read': case 'Edit': case 'MultiEdit': case 'Write':
     case 'NotebookRead': case 'NotebookEdit':
       return base(input.file_path || input.notebook_path);
-    case 'Bash': case 'PowerShell': return trunc(input.command, 80);
+    case 'Bash': case 'PowerShell': return simpleShell(input.command);
     case 'Grep': case 'Glob': return trunc(input.pattern, 50);
     case 'WebSearch': return trunc(input.query, 60);
     case 'WebFetch': try { return new URL(input.url).host; } catch { return trunc(input.url, 50); }
@@ -292,6 +292,19 @@ function commandHead(cmd) {
   if (!words.length) return '';
   const first = words[0];
   return MULTI_WORD.has(first.toLowerCase()) && words[1] && /^[a-z][\w:.-]*$/i.test(words[1]) ? `${first} ${words[1]}` : first;
+}
+// The short version of a shell command for the activity log: drop the leading "cd folder &&", name a script
+// instead of dumping it, and say how many more steps follow. The whole command stays one click (or the Details switch) away.
+function simpleShell(cmd) {
+  const c = stripCd(String(cmd || ''));
+  let parts = c.split(/\s*(?:&&|\|\||;|\||\n)\s*/).map((x) => x.trim()).filter(Boolean);
+  const real = parts.filter((x) => !/^(export|set|\$env:)\S*\s/i.test(x));
+  if (real.length) parts = real;
+  if (!parts.length) return trunc(c, 60);
+  const heredoc = /<<-?\s*['"]?\w+/.test(c);
+  const head = heredoc ? commandHead(parts[0].replace(/<<.*$/s, '')) + ' script' : trunc(parts[0], 60);
+  const more = parts.length - 1;
+  return head + (more > 0 && !heredoc ? ' (+' + more + ' more step' + (more === 1 ? '' : 's') + ')' : '');
 }
 function ruleFor(tool, preview) {
   if (!tool) return null;
@@ -391,7 +404,7 @@ function toolEvent(s, sub, id, name, input) {
   const ev = { e: 'tool', sid: s.sid, sub, id, name, detail: summarizeTool(name, input) };
   if (EDIT_TOOLS.test(name)) ev.path = editPath(input);
   // the log shows the short version; the full command opens when you click it
-  if (SHELL_TOOLS.test(name) && input && typeof input.command === 'string' && input.command.length > 80) ev.full = clip(input.command, 4000);
+  if (SHELL_TOOLS.test(name) && input && typeof input.command === 'string' && input.command.trim() !== ev.detail) ev.full = clip(input.command, 4000);
   return ev;
 }
 
@@ -674,6 +687,29 @@ function readBody(req, limit = 8 * 1024 * 1024) {
 
 const ALLOWED_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
 
+// Runs one command in a session's folder and answers the request with its output (60 second limit, no input).
+// "powershell" uses PowerShell (powershell.exe on Windows, pwsh elsewhere); "native" uses cmd.exe or /bin/sh.
+function runShell(res, sid, cmd, kind) {
+  const win = process.platform === 'win32';
+  const sess = sessions.get(sid);
+  const cwd = sess && sess.cwd && fs.existsSync(sess.cwd) ? sess.cwd : os.homedir();
+  const opts = { cwd, timeout: 60000, maxBuffer: 512 * 1024, windowsHide: true };
+  let file, args;
+  if (kind === 'powershell') {
+    file = win ? 'powershell.exe' : 'pwsh';
+    args = ['-NoProfile', '-NonInteractive', '-Command', cmd];
+  } else if (win) {
+    file = process.env.ComSpec || 'cmd.exe';
+    args = ['/d', '/s', '/c', cmd.split(/\r?\n/).filter((l) => l.trim()).join(' & ')];
+    opts.windowsVerbatimArguments = true;
+  } else { file = '/bin/sh'; args = ['-c', cmd]; }
+  execFile(file, args, opts, (err, stdout, stderr) => send(res, 200, {
+    ok: true, shell: true, cwd, code: err ? (typeof err.code === 'number' ? err.code : 1) : 0,
+    timedOut: !!(err && err.killed), missing: !!(err && err.code === 'ENOENT'),
+    output: clip(String(stdout || '') + String(stderr || ''), 20000),
+  }));
+}
+
 const server = http.createServer(async (req, res) => {
   // Only talk to this machine's own pages and hooks (blocks DNS rebinding and cross-site requests).
   if (!ALLOWED_HOSTS.has(req.headers.host)) return send(res, 403, { error: 'bad host' });
@@ -772,6 +808,14 @@ const server = http.createServer(async (req, res) => {
         if (rec.proc) rec.queue.push('/compact'); else runTurn(rec, '/compact', { quiet: true });
         return send(res, 200, { ok: true, queued: !!rec.proc });
       }
+      m = p.match(/^\/api\/session\/([\w-]+)\/run$/);
+      if (req.method === 'POST' && m) {
+        const b = await readBody(req);
+        const cmd = String(b.command || '').trim();
+        if (!cmd) return send(res, 400, { error: 'Nothing to run.' });
+        if (cmd.length > 20000) return send(res, 400, { error: 'That command is too long to run from here.' });
+        return runShell(res, m[1], cmd, b.shell === 'powershell' || (b.shell === 'auto' && process.platform === 'win32') ? 'powershell' : 'native');
+      }
       m = p.match(/^\/api\/session\/([\w-]+)\/(message|stop|permission)$/);
       if (req.method === 'POST' && m) {
         const sid = m[1];
@@ -810,20 +854,13 @@ const server = http.createServer(async (req, res) => {
         }
         const text = String(b.text || '').trim();
         if (!text) return send(res, 400, { error: 'empty message' });
-        // "!command" runs a shell command in the session's folder, like ! in the terminal. The output
-        // comes back to the chat panel only; the agent does not see it.
+        // "!command" runs a shell command in the session's folder, like ! in the terminal. "!ps command" runs it
+        // in PowerShell. The output comes back to the chat panel only; the agent does not see it.
         if (text[0] === '!') {
-          const cmd = text.slice(1).trim();
+          const ps = /^!ps(?:\s|$)/i.test(text);
+          const cmd = (ps ? text.slice(3) : text.slice(1)).trim();
           if (!cmd) return send(res, 400, { error: 'Type a command after the !' });
-          const sess = sessions.get(sid);
-          const cwd = sess && sess.cwd && fs.existsSync(sess.cwd) ? sess.cwd : os.homedir();
-          return execFile(process.platform === 'win32' ? (process.env.ComSpec || 'cmd.exe') : '/bin/sh',
-            process.platform === 'win32' ? ['/d', '/s', '/c', cmd] : ['-c', cmd],
-            { cwd, timeout: 60000, maxBuffer: 512 * 1024, windowsHide: true, windowsVerbatimArguments: process.platform === 'win32' },
-            (err, stdout, stderr) => send(res, 200, {
-              ok: true, shell: true, cwd, code: err ? (typeof err.code === 'number' ? err.code : 1) : 0,
-              timedOut: !!(err && err.killed), output: clip(String(stdout || '') + String(stderr || ''), 20000),
-            }));
+          return runShell(res, sid, cmd, ps ? 'powershell' : 'native');
         }
         if (rec) {
           if (rec.proc) { rec.queue.push(text); emit({ e: 'queued', sid: rec.sid, text: trunc(text, 120) }); }
