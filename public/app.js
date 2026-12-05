@@ -759,7 +759,6 @@ connect();
 api('/api/status').then((s) => {
   if (s.error) return;
   window.hotelStatus = s;
-  if (!localStorage.getItem('hotel.cwd')) $('hire-cwd').value = s.cwd || '';
   if (!s.hooksInstalled) {
     $('banner').hidden = false;
     $('banner').innerHTML = 'To see your terminal Claude Code sessions here, install the hooks once: <code>agent-hotel install-hooks</code> (then start a new session). Try <code>agent-hotel demo</code> for a preview.';

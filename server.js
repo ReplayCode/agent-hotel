@@ -787,7 +787,7 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith('/api/')) {
       if (req.method === 'POST' && req.headers['x-agent-hotel'] !== '1') return send(res, 403, { error: 'missing header' });
       if (req.method === 'GET' && p === '/api/status') {
-        return send(res, 200, { hooksInstalled: hooksInstalled(), cwd: process.cwd(), home: os.homedir(), port: PORT });
+        return send(res, 200, { hooksInstalled: hooksInstalled(), port: PORT });
       }
       if (req.method === 'POST' && p === '/api/hosted') {
         const b = await readBody(req);
