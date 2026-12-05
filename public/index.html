@@ -16,6 +16,17 @@
       <div id="totals"></div>
       <div id="usage" title=""></div>
       <button id="bell-btn" class="top-btn" title="Front desk bell">🔔</button>
+      <span id="colors-wrap">
+        <button id="colors-btn" class="top-btn" title="Text colors">🎨</button>
+        <div id="colors-pop" class="window" hidden>
+          <header>Text colors</header>
+          <div class="pop-body">
+            <label>Your text <input type="color" id="color-user"></label>
+            <label>Agents' text <input type="color" id="color-agent"></label>
+            <button class="hb-btn small" id="colors-reset">Reset</button>
+          </div>
+        </div>
+      </span>
       <button id="theme-btn" class="top-btn" title="Switch light / dark mode">🌙</button>
       <div id="conn"><i></i><span>connecting…</span></div>
     </div>

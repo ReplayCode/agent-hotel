@@ -246,3 +246,13 @@ pre.diff .del { background: rgba(224,90,79,.16); color: #ffb0a8; }
 pre.diff .hunk { color: #7fb3e6; background: rgba(127,179,230,.08); }
 pre.diff .meta { color: #6f8193; }
 pre.diff .sep { border-top: 1px dashed #2c3644; margin: 4px 0; min-height: 0; }
+
+#colors-wrap { position: relative; }
+#colors-pop { position: absolute; right: 0; top: 34px; width: 190px; z-index: 12; }
+#colors-pop[hidden] { display: none; }
+#colors-pop .pop-body { padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+#colors-pop label { display: flex; justify-content: space-between; align-items: center; font-weight: bold; }
+#colors-pop input[type=color] { width: 40px; height: 24px; padding: 0; border: 2px solid var(--field-border); background: none; cursor: pointer; }
+#p-log li.say { color: var(--c-agent, inherit); }
+.shell-out { margin: 0; max-height: 180px; overflow: auto; white-space: pre-wrap; word-break: break-all; font: 11px Consolas, monospace; background: #0e141b; color: #d6e2ee; border-radius: 6px; padding: 6px 8px; }
+.shell-out[hidden] { display: none; }

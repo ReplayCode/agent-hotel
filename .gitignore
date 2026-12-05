@@ -2,3 +2,5 @@
 hook-debug.jsonl
 node_modules/
 *.tmp
+
+last session.txt

@@ -59,7 +59,27 @@ function applyTheme() {
   dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
   applyTheme();
 }
-$('theme-btn').onclick = () => { dark = !dark; localStorage.setItem('hotel.theme', dark ? 'dark' : 'light'); applyTheme(); };
+// ---- custom text colors (yours vs the agents'), remembered in this browser
+let textColors = {};
+try { textColors = JSON.parse(localStorage.getItem('hotel.textColors') || '{}') || {}; } catch { textColors = {}; }
+const HEX = /^#[0-9a-f]{6}$/i;
+function applyTextColors() {
+  const root = document.body.style; // on <body>, so it beats the body.dark theme variables
+  for (const k of Object.keys(textColors)) if (!HEX.test(textColors[k])) delete textColors[k];
+  const set = (name, v) => (v ? root.setProperty(name, v) : root.removeProperty(name));
+  set('--c-user', textColors.user); set('--c-reply', textColors.agent); set('--c-agent', textColors.agent);
+  $('color-user').value = textColors.user || (dark ? '#cfe6ff' : '#123a66');
+  $('color-agent').value = textColors.agent || (dark ? '#e6ecf2' : '#1b1b1b');
+  localStorage.setItem('hotel.textColors', JSON.stringify(textColors));
+}
+for (const [id, key] of [['color-user', 'user'], ['color-agent', 'agent']]) {
+  $(id).oninput = () => { textColors[key] = $(id).value; applyTextColors(); };
+}
+$('colors-reset').onclick = () => { textColors = {}; applyTextColors(); };
+$('colors-btn').onclick = (e) => { e.stopPropagation(); $('colors-pop').hidden = !$('colors-pop').hidden; };
+document.addEventListener('click', (e) => { if (!e.target.closest('#colors-wrap')) $('colors-pop').hidden = true; });
+$('theme-btn').onclick = () => { dark = !dark; localStorage.setItem('hotel.theme', dark ? 'dark' : 'light'); applyTheme(); applyTextColors(); };
+applyTextColors();
 addEventListener('resize', () => { backdrop = null; });
 function paintBackdrop() {
   if (!backdrop) {
@@ -129,7 +149,9 @@ function measureBubble(a, b) {
 
 // Draw one bubble at (x,y). The tail points at the speaker; a leader line if the bubble was pushed away.
 function drawBubble(a, b, m, x, y, cx, headY, tail) {
-  const [bg, fg] = TONES[b.tone] || TONES.say;
+  let [bg, fg] = TONES[b.tone] || TONES.say;
+  if (b.tone === 'user' && textColors.user) fg = textColors.user;
+  else if ((b.tone === 'say' || b.tone === 'chat' || !b.tone) && textColors.agent) fg = textColors.agent;
   const { w, h } = m;
   const fadeIn = Math.min(1, b.age * 6), fadeOut = Math.min(1, (b.life - b.age) / 1.2);
   ctx.globalAlpha = Math.max(0, Math.min(fadeIn, fadeOut)) * a.alpha;
@@ -329,7 +351,8 @@ function renderPanel(force) {
     } else if (a.hosted || a.linked) {
       const where = a.hosted ? '' : '<div class="hint" style="margin:0">Messages go straight into this session in your terminal.</div>';
       el.innerHTML = `<div id="perm-box"></div>${where}
-        <textarea id="chat-text" rows="3" placeholder="Say something to ${esc(a.name)}… (Enter to send)"></textarea>
+        <textarea id="chat-text" rows="3" placeholder="Say something to ${esc(a.name)}… (Enter to send; start with ! to run a shell command)"></textarea>
+        <pre id="shell-out" class="shell-out" hidden></pre>
         <div class="row">${a.hosted && a.busyHosted ? '<button class="hb-btn danger small" id="chat-stop">Stop</button>' : ''}
         <button class="hb-btn small" id="chat-leave">${a.hosted ? 'Check out' : 'Remove from room'}</button>
         <button class="hb-btn primary small" id="chat-send">Send</button></div>`;
@@ -339,6 +362,14 @@ function renderPanel(force) {
         t.value = '';
         const r = await api(`/api/session/${a.sid}/message`, { text });
         if (r.error) { toast(r.error); t.value = text; }
+        else if (r.shell) {
+          const box = $('shell-out');
+          box.hidden = false;
+          box.textContent = `$ ${text.slice(1).trim()}
+${r.output || '(no output)'}
+` +
+            (r.timedOut ? '[timed out after 60s]' : r.code ? `[exit code ${r.code}]` : '');
+        }
       };
       $('chat-send').onclick = send;
       $('chat-text').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });

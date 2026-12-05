@@ -810,6 +810,21 @@ const server = http.createServer(async (req, res) => {
         }
         const text = String(b.text || '').trim();
         if (!text) return send(res, 400, { error: 'empty message' });
+        // "!command" runs a shell command in the session's folder, like ! in the terminal. The output
+        // comes back to the chat panel only; the agent does not see it.
+        if (text[0] === '!') {
+          const cmd = text.slice(1).trim();
+          if (!cmd) return send(res, 400, { error: 'Type a command after the !' });
+          const sess = sessions.get(sid);
+          const cwd = sess && sess.cwd && fs.existsSync(sess.cwd) ? sess.cwd : os.homedir();
+          return execFile(process.platform === 'win32' ? (process.env.ComSpec || 'cmd.exe') : '/bin/sh',
+            process.platform === 'win32' ? ['/d', '/s', '/c', cmd] : ['-c', cmd],
+            { cwd, timeout: 60000, maxBuffer: 512 * 1024, windowsHide: true, windowsVerbatimArguments: process.platform === 'win32' },
+            (err, stdout, stderr) => send(res, 200, {
+              ok: true, shell: true, cwd, code: err ? (typeof err.code === 'number' ? err.code : 1) : 0,
+              timedOut: !!(err && err.killed), output: clip(String(stdout || '') + String(stderr || ''), 20000),
+            }));
+        }
         if (rec) {
           if (rec.proc) { rec.queue.push(text); emit({ e: 'queued', sid: rec.sid, text: trunc(text, 120) }); }
           else runTurn(rec, text);
